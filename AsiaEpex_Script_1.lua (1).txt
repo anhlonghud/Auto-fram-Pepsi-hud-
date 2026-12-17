@@ -1,0 +1,84 @@
+-- [1] CONFIG & SHIMS
+local genv = (typeof(getgenv) == "function" and getgenv()) or _G
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local VirtualUser = game:GetService("VirtualUser")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+
+-- Khởi tạo bảng lưu trữ nếu chưa có
+if not genv.AsiaEpexHub then
+    genv.AsiaEpexHub = {
+        Connections = {},
+        LoopId = {},
+        Settings = { AutoFarmLevel = false }
+    }
+end
+
+-- Hàm dọn dẹp cũ (Cleanup)
+local function Cleanup()
+    for _, conn in pairs(genv.AsiaEpexHub.Connections) do
+        if typeof(conn) == "RBXScriptConnection" then conn:Disconnect() end
+    end
+    table.clear(genv.AsiaEpexHub.Connections)
+    genv.AsiaEpexHub.LoopActive = false
+    warn("ASIA EPEX: Cleanup completed.")
+end
+
+-- Gọi Cleanup nếu đã chạy script trước đó
+pcall(Cleanup)
+genv.AsiaEpexHub.LoopActive = true
+
+-- [2] HELPERS & CORE LOGIC
+local lastMobPos = Vector3.new(0,0,0)
+
+-- Hàm startLoop chuẩn ASIA EPEX
+local function startLoop(key, callback)
+    genv.AsiaEpexHub.LoopId[key] = (genv.AsiaEpexHub.LoopId[key] or 0) + 1
+    local currentId = genv.AsiaEpexHub.LoopId[key]
+    
+    local conn = RunService.Heartbeat:Connect(function()
+        if genv.AsiaEpexHub.LoopId[key] ~= currentId then return end
+        pcall(callback)
+    end)
+    table.insert(genv.AsiaEpexHub.Connections, conn)
+end
+
+-- [3] MAIN AUTO FARM
+startLoop("AutoFarm", function()
+    if not genv.AsiaEpexHub.LoopActive or not genv.AsiaEpexHub.Settings.AutoFarmLevel then return end
+    
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    -- Giả định các hàm này tồn tại trong game của bạn
+    local currentQuest = typeof(GetCurrentQuest) == "function" and GetCurrentQuest()
+    local activeQuestName = typeof(GetActiveQuest) == "function" and GetActiveQuest()
+    
+    if not activeQuestName and currentQuest then
+        if (hrp.Position - currentQuest.CFrame.Position).Magnitude > 20 then
+            -- Thay thế bằng hàm di chuyển của bạn
+            hrp.CFrame = currentQuest.CFrame
+        else
+            pcall(function() ReplicatedStorage.Remotes.CommF_:InvokeServer("StartQuest", currentQuest.QuestName, 1) end)
+        end
+    elseif activeQuestName then
+        local target = typeof(GetClosestMob) == "function" and GetClosestMob(currentQuest.MobName)
+        if target and target:FindFirstChild("HumanoidRootPart") then
+            local mobHRP = target.HumanoidRootPart
+            lastMobPos = mobHRP.Position
+            
+            if (hrp.Position - mobHRP.Position).Magnitude > 12 then
+                hrp.CFrame = mobHRP.CFrame * CFrame.new(0, 5, 5)
+            else
+                VirtualUser:CaptureController()
+                VirtualUser:Button1Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+            end
+        elseif currentQuest then
+            if (hrp.Position - currentQuest.CFrame.Position).Magnitude > 20 then
+                hrp.CFrame = currentQuest.CFrame
+            end
+        end
+    end
+end)
